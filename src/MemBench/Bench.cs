@@ -18,8 +18,11 @@ internal sealed class Bench(BenchOptions o)
     private readonly ThreadCpu _threadCpu = new();
     private ServerStats? _server;
     private ServerStats.Sample? _before;   // server counters before the workers started
+    // bytes moved, every 100 ms: the stability of a run (CPU and server stats stay at the slower interval, they cost more)
+    private const double FastInterval = 0.1;
+    private readonly List<(double T, long Bytes)> _fast = [];
 
-    private sealed record Snapshot(double T, long[] Bytes, double[] Cpu, double ProcCpu, ServerStats.Sample? Server);
+    private sealed record Snapshot(double T, long[] Bytes, double[] Cpu, double ProcCpu, ServerStats.Sample? Server, long Requests);
 
     public int Run()
     {
@@ -106,6 +109,8 @@ internal sealed class Bench(BenchOptions o)
 
         // ---- sampling
         _sw.Start();
+        var sampler = new Thread(FastSampler, 64 * 1024) { IsBackground = true, Name = "sampler", Priority = ThreadPriority.AboveNormal };
+        sampler.Start();
         double total = o.Warmup + o.Seconds;
         var prev = Take();
         _snaps.Add(prev);
@@ -146,7 +151,29 @@ internal sealed class Bench(BenchOptions o)
         _proc.Refresh();
         double proc = _proc.TotalProcessorTime.TotalSeconds;
         double t = _sw.Elapsed.TotalSeconds;
-        return new Snapshot(t, bytes, cpu, proc, _server?.Take());
+        return new Snapshot(t, bytes, cpu, proc, _server?.Take(), _st.Sum(s => Interlocked.Read(ref s.Requests)));
+    }
+
+    private void FastSampler()
+    {
+        for (int k = 0; !_stop.IsCancellationRequested; k++)
+        {
+            var wait = k * FastInterval - _sw.Elapsed.TotalSeconds;
+            if (wait > 0) Thread.Sleep(TimeSpan.FromSeconds(wait));
+            long bytes = 0;
+            foreach (var s in _st) bytes += Volatile.Read(ref s.Bytes);
+            lock (_fast) _fast.Add((_sw.Elapsed.TotalSeconds, bytes));
+        }
+    }
+
+    /// <summary>Gb/s of each 100 ms interval inside the measured window.</summary>
+    private double[] Series(double from, double to)
+    {
+        lock (_fast)
+        {
+            var pts = _fast.Where(p => p.T >= from - FastInterval / 2 && p.T <= to + FastInterval / 2).ToList();
+            return pts.Zip(pts.Skip(1), (x, y) => (y.Bytes - x.Bytes) * 8 / Math.Max(y.T - x.T, 1e-6) / 1e9).ToArray();
+        }
     }
 
 
@@ -209,6 +236,8 @@ internal sealed class Bench(BenchOptions o)
             if (k + u > 0) serverTls = u == 0 ? "kernel (kTLS)" : k == 0 ? "user space (no kTLS)" : $"mixed: {k} kTLS, {u} user space";
         }
         var (verdict, why, hint) = Diagnose(w, bps, link, rttMs);
+        var series = Series(a.T, b.T);
+        double reqPerSec = (b.Requests - a.Requests) / w.Seconds;
         if (serverTls?.StartsWith("user space") == true && verdict.StartsWith("SERVER"))
             hint += "; memserve encrypts in user space: `sudo modprobe tls` on the server enables kernel TLS (about +50%)";
 
@@ -224,6 +253,7 @@ internal sealed class Bench(BenchOptions o)
                 server_top_thread = w.ServerTop is { } t ? Math.Round(t, 3) : (double?)null,
                 link = link?.Name, link_gbps = link is { Bps: > 0 } l ? l.Bps / 1e9 : (double?)null,
                 rtt_ms = Math.Round(rttMs, 3), retransmits = retrans, server_tls = serverTls, verdict, reason = why, hint, errors, notes,
+                requests_per_s = Math.Round(reqPerSec, 1), sample_interval_s = FastInterval, samples_gbps = series.Select(x => Math.Round(x, 3)),
             }));
             return w.Bytes > 0 ? 0 : 1;
         }
@@ -235,6 +265,13 @@ internal sealed class Bench(BenchOptions o)
             var per = w.PerWorker.Select(x => x * 8 / w.Seconds).ToArray();
             Console.WriteLine($"  per {(o.Proto == Proto.File ? "thread" : "connection")}: min {Fmt.Bits(per.Min())}  avg {Fmt.Bits(per.Average())}  max {Fmt.Bits(per.Max())}");
         }
+        if (series.Length >= 5)
+        {
+            var sorted = series.Order().ToArray();
+            Console.WriteLine($"  stability ({series.Length} x 100 ms): p5 {Fmt.Bits(Stat.Quantile(sorted, 0.05) * 1e9)}  median {Fmt.Bits(Stat.Quantile(sorted, 0.5) * 1e9)}  " +
+                              $"p95 {Fmt.Bits(Stat.Quantile(sorted, 0.95) * 1e9)}, cv {Stat.Cv(series) * 100:0.0}%");
+        }
+        if (reqPerSec > 0 && o.Proto != Proto.File && !o.Upload) Console.WriteLine($"  requests: {reqPerSec:0.#}/s");
         Console.WriteLine($"  client: {w.ClientCores:0.00} cores, busiest thread {Fmt.Pct(w.ClientTop)} of a core");
         if (w.ServerTop is { } st) Console.WriteLine($"  server: {w.ServerCores:0.00} cores, busiest thread {Fmt.Pct(st)} of a core, server counted {Fmt.Bits(w.ServerBps ?? 0)}");
         if (tcp.Length > 0) Console.WriteLine($"  tcp: rtt {rttMs:0.###} ms" + (o.Upload ? $", retransmits {retrans}" : ""));

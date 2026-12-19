@@ -11,5 +11,5 @@ if [ "${REBUILD:-0}" = 1 ] || ! docker image inspect memserve-clients:latest >/d
 fi
 mkdir -p membench-results
 exec docker run --rm --network host -v "$PWD/membench-results:/work/membench-results" -w /work \
-    -v /etc/localtime:/etc/localtime:ro \
+    -v /etc/localtime:/etc/localtime:ro -e MEMBENCH_ROUNDS -e MEMBENCH_SECONDS \
     --user "$(id -u):$(id -g)" memserve-clients:latest membench "$SERVER"
