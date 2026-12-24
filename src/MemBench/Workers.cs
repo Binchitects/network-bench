@@ -162,9 +162,11 @@ internal sealed class HttpWorker(BenchOptions o, WorkerState st, Backing? b, Sta
     {
         while (!Stop.IsCancellationRequested)
         {
-            using var s = Net.Connect(O.Host, O.Port, O.Bind, Memserve && !O.Tls ? Greet : null);   // TLS: the handshake does it
+            ClientTls? session = null;
+            void Handshake(Socket c) { St.Sock = c; session = StartTls(c, "http/1.1"); }
+            using var s = Net.Connect(O.Host, O.Port, O.Bind, O.Tls ? Handshake : Memserve ? Greet : null, handshake: O.Tls);
             St.Sock = s;
-            using var tls = Tls = O.Tls ? StartTls(s, "http/1.1") : null;
+            using var tls = Tls = session;
             Connected();
             if (O.Upload)
             {

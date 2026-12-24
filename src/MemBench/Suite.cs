@@ -500,7 +500,7 @@ internal sealed class Suite(string server)
             using var p = Process.Start(psi)!;
             var stdout = p.StandardOutput.ReadToEndAsync();
             var stderr = p.StandardError.ReadToEndAsync();
-            // macOS needs up to half a second for each TLS connection it opens
+            // macOS can need half a second for each TLS connection it opens
             int opening = 75 + (OperatingSystem.IsMacOS() && (c.Protocol is "HTTPS" or "FTPS") ? c.Connections : 0);
             if (!p.WaitForExit(TimeSpan.FromSeconds(c.Seconds + CaseWarmup + opening)))
             {

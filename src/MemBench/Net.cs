@@ -18,17 +18,20 @@ internal static unsafe class Net
     // macOS and Windows keep only 128-200 connections waiting to be accepted and drop or refuse the rest,
     // so hundreds of workers must not all knock at the same moment
     private static readonly SemaphoreSlim s_connecting = new(64);
+    // a TLS handshake can take half a second of CPU (macOS): with too many at once, each takes longer than servers wait
+    private static readonly SemaphoreSlim s_handshaking = new(16);
     private static volatile bool s_connected;
 
     /// <summary>
     /// Connects. Once one connection has worked, a refusal means the server's queue is full: try again for up to 5 s.
     /// confirm runs before the next worker may connect: a system reports "connected" while the server has yet to accept.
     /// </summary>
-    public static Socket Connect(string host, int port, IPAddress? bind, Action<Socket>? confirm = null)
+    public static Socket Connect(string host, int port, IPAddress? bind, Action<Socket>? confirm = null, bool handshake = false)
     {
+        var slots = handshake ? s_handshaking : s_connecting;
         for (int attempt = 0; ; attempt++)
         {
-            s_connecting.Wait();
+            slots.Wait();
             try
             {
                 var s = ConnectOnce(host, port, bind);
@@ -37,7 +40,7 @@ internal static unsafe class Net
                 return s;
             }
             catch (SocketException e) when (e.SocketErrorCode == SocketError.ConnectionRefused && s_connected && attempt < 20) { }
-            finally { s_connecting.Release(); }
+            finally { slots.Release(); }
             Thread.Sleep(250);
         }
     }
