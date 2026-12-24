@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        os: [ubuntu-24.04, windows-2025, macos-15-intel]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -82,11 +82,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { rid: osx-arm64, os: macos-15 }
-          - { rid: osx-x64, os: macos-15-intel }
+          # GitHub often has no free Apple silicon machine for 15 minutes and then cancels the job: ask for only one
+          - { rid: osx-arm64, os: macos-15, parts: '["all"]' }
+          - { rid: osx-x64, os: macos-15-intel, parts: '["network", "machine"]' }
     name: run ${{ matrix.rid }}
     uses: ./.github/workflows/test.yml
-    with: { rid: "${{ matrix.rid }}", os: "${{ matrix.os }}", packages: packages-macos }
+    with: { rid: "${{ matrix.rid }}", os: "${{ matrix.os }}", packages: packages-macos, parts: "${{ matrix.parts }}" }
 
   docker:
     name: docker images

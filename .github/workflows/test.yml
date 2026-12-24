@@ -6,6 +6,7 @@ on:
       rid: { type: string, required: true }
       os: { type: string, required: true }
       packages: { type: string, required: true }
+      parts: { type: string, default: '["network", "machine"]' }   # independent of each other, so they run at the same time
 
 permissions:
   contents: read
@@ -15,7 +16,7 @@ jobs:
     name: ${{ matrix.part }}
     strategy:
       fail-fast: false
-      matrix: { part: [network, machine] }   # independent of each other, so they run at the same time
+      matrix: { part: "${{ fromJSON(inputs.parts) }}" }
     runs-on: ${{ inputs.os }}
     timeout-minutes: 40
     defaults:
