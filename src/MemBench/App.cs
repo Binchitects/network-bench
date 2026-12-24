@@ -38,6 +38,7 @@ internal sealed class CommandApp : App
     private readonly string _marker = "MEMBENCH_APP=" + Guid.NewGuid().ToString("N");
     private readonly object _gate = new();
     private Process? _p;
+    private WindowsJob? _job;   // of this "on" phase
     private bool _on, _disposed;
     private int _failures, _restarts;
     private string? _error;
@@ -54,7 +55,7 @@ internal sealed class CommandApp : App
 
     public override void On()
     {
-        lock (_gate) { if (_disposed) return; _on = true; _failures = 0; _error = null; Start(); }
+        lock (_gate) { if (_disposed) return; _on = true; _failures = 0; _error = null; _job = WindowsJob.Create(); Start(); }
     }
 
     private void Start()
@@ -81,6 +82,7 @@ internal sealed class CommandApp : App
         p.Exited += (_, _) => Exited(p);
         try { p.Start(); }
         catch (Win32Exception e) { throw new IOException($"cannot start '{_command[0]}': {e.Message}"); }
+        _job?.Add(p);
         _ran = Stopwatch.StartNew();
         _p = p;
         p.BeginOutputReadLine();
@@ -116,7 +118,13 @@ internal sealed class CommandApp : App
     public override Usage? Measure()
     {
         int pid;
-        lock (_gate) { if (_p == null) return null; pid = _p.Id; }
+        lock (_gate)
+        {
+            if (_p == null) return null;
+            pid = _p.Id;
+            if (_job?.Totals() is { } t)
+                return Processes.Measure(_job.Pids()) with { CpuSeconds = t.Cpu, ReadBytes = t.Read, WriteBytes = t.Write };
+        }
         var u = Processes.Measure(new[] { pid }.Concat(Processes.WithMarker(_marker)));
         return u with { CpuSeconds = u.CpuSeconds + Processes.EndedChildrenCpu() };
     }
@@ -124,16 +132,18 @@ internal sealed class CommandApp : App
     public override void Off()
     {
         Process? p;
-        lock (_gate) { _on = false; p = _p; _p = null; }
+        WindowsJob? job;
+        lock (_gate) { _on = false; p = _p; _p = null; job = _job; _job = null; }
+        job?.Dispose();
         if (p == null) return;
         var pids = new HashSet<int>(Processes.WithMarker(_marker));
         try { if (!p.HasExited) pids.UnionWith(Processes.Tree(p.Id)); } catch (InvalidOperationException) { }
         // ask first, so the app can clean up; then make sure
         foreach (int pid in pids) Platform.Terminate(pid);
         if (!OperatingSystem.IsWindows())
-            for (var sw = Stopwatch.StartNew(); sw.Elapsed.TotalSeconds < 5 && (!p.HasExited || Processes.WithMarker(_marker).Count > 0);) Thread.Sleep(50);
+            for (var sw = Stopwatch.StartNew(); sw.Elapsed.TotalSeconds < 5 && (!p.HasExited || Processes.WithMarker(_marker).Count > 0 || (OperatingSystem.IsMacOS() && pids.Any(Platform.Exists)));) Thread.Sleep(50);
         try { p.Kill(entireProcessTree: true); } catch (Exception e) when (e is InvalidOperationException or Win32Exception or AggregateException) { }
-        foreach (int pid in Processes.WithMarker(_marker))
+        foreach (int pid in Processes.WithMarker(_marker).Concat(OperatingSystem.IsMacOS() ? pids.Where(Platform.Exists) : []).Distinct().ToList())   // macOS has no marker
             try { using var q = Process.GetProcessById(pid); q.Kill(); } catch (Exception e) when (e is ArgumentException or InvalidOperationException or Win32Exception) { }
         p.WaitForExit(5000);
         p.Dispose();

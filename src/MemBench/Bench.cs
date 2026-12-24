@@ -68,13 +68,16 @@ internal sealed class Bench(BenchOptions o)
                                         : $"waited {drain.Elapsed.TotalSeconds:0.0}s for the server to finish connections left from an earlier run");
         }
 
+        // keep starting threads and taking samples while the workers fill every CPU (Windows and macOS; Linux ignores this)
+        try { Thread.CurrentThread.Priority = ThreadPriority.AboveNormal; } catch (Exception e) when (e is PlatformNotSupportedException or ThreadStateException) { }
+        var gate = new StartGate(o.Connections);
         var threads = _st.Select(s =>
         {
             Worker w = o.Proto switch
             {
-                Proto.Http => new HttpWorker(o, s, backing, _stop.Token),
-                Proto.Ftp => new FtpWorker(o, s, backing, _stop.Token),
-                _ => new FileWorker(o, s, backing, _stop.Token),
+                Proto.Http => new HttpWorker(o, s, backing, gate, _stop.Token),
+                Proto.Ftp => new FtpWorker(o, s, backing, gate, _stop.Token),
+                _ => new FileWorker(o, s, backing, gate, _stop.Token),
             };
             var t = new Thread(w.ThreadMain, 256 * 1024) { IsBackground = true, Name = $"worker-{s.Index}" };
             t.Start();
@@ -123,7 +126,12 @@ internal sealed class Bench(BenchOptions o)
             var cur = Take();
             _snaps.Add(cur);
             if (!o.Quiet && !o.Json) PrintInterval(prev, cur, cur.T <= o.Warmup + 1e-3);
-            if (start == null && cur.T >= o.Warmup - 1e-3) start = cur;
+            if (start == null && cur.T >= o.Warmup - 1e-3)
+            {
+                start = cur;
+                // an overloaded machine can deliver this sample late: still measure for the full time
+                if (cur.T > o.Warmup + 0.25) { total = cur.T + o.Seconds; k = (int)(cur.T / o.Interval); }
+            }
             prev = cur;
             if (cur.T >= total - 1e-3 || _st.All(s => s.Done)) break;
         }

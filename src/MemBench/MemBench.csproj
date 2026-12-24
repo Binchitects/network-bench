@@ -22,6 +22,7 @@
   <!-- shared with the server: native bindings, the in-RAM pattern, size parsing -->
   <ItemGroup>
     <Compile Include="../MemServe/Native/Libc.cs" Link="Shared/Libc.cs" />
+    <Compile Include="../MemServe/Native/BulkThread.cs" Link="Shared/BulkThread.cs" />
     <Compile Include="../MemServe/Core/Backing.cs" Link="Shared/Backing.cs" />
     <Compile Include="../MemServe/Util/Sizes.cs" Link="Shared/Sizes.cs" />
     <Compile Include="../MemServe/Util/Log.cs" Link="Shared/Log.cs" />

@@ -88,15 +88,11 @@ internal static partial class Platform
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or Win32Exception) { return false; }
     }
 
+    /// <summary>Whether a process still exists and may be signalled (Unix).</summary>
+    public static bool Exists(int pid) => KillNative(pid, 0) == 0;
+
     /// <summary>Asks a process to end (SIGTERM). Windows has no equivalent for console programs.</summary>
     public static void Terminate(int pid) { if (!OperatingSystem.IsWindows()) KillNative(pid, 15); }
-
-    /// <summary>Bulk-data threads yield to the sampling thread when the client saturates the CPU.</summary>
-    public static void LowerThreadPriority()
-    {
-        if (Linux) { Libc.setpriority(Libc.PRIO_PROCESS, 0, Libc.BulkNice); return; }
-        try { Thread.CurrentThread.Priority = ThreadPriority.BelowNormal; } catch (Exception e) when (e is PlatformNotSupportedException or ThreadStateException) { }
-    }
 }
 
 /// <summary>CPU seconds used so far by given OS threads of this process.</summary>

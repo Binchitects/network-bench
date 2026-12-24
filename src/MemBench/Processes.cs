@@ -13,7 +13,8 @@ internal static partial class Processes
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    private readonly record struct Row(int Pid, int Parent, double Cpu, double Rss, int Threads);
+    /// <param name="Started">Start time where a parent id can be out of date (Windows), else 0.</param>
+    private readonly record struct Row(int Pid, int Parent, double Cpu, double Rss, int Threads, long Started = 0);
 
     /// <summary>The process ids of <paramref name="root"/> and all its descendants (parents first).</summary>
     public static List<int> Tree(int root) => Tree(Snapshot(), root).Select(r => r.Pid).ToList();
@@ -24,7 +25,9 @@ internal static partial class Processes
         if (all.TryGetValue(root, out var r)) found.Add(r);
         var children = all.Values.ToLookup(x => x.Parent);
         for (int i = 0; i < found.Count; i++)
-            found.AddRange(children[found[i].Pid].Where(c => c.Pid != found[i].Pid && found.All(f => f.Pid != c.Pid)));
+            // Windows keeps the parent id of a process whose parent has ended, and gives that id to new processes:
+            // something older than its "parent" is not its child
+            found.AddRange(children[found[i].Pid].Where(c => c.Pid != found[i].Pid && c.Started >= found[i].Started && found.All(f => f.Pid != c.Pid)));
         return found;
     }
 
@@ -160,7 +163,7 @@ internal static partial class Processes
                 try
                 {
                     int parent = NtQueryInformationProcess(p.Handle, 0, out var bi, Marshal.SizeOf<BasicInfo>(), out _) >= 0 ? (int)bi.Parent : 0;
-                    all[p.Id] = new Row(p.Id, parent, p.TotalProcessorTime.TotalSeconds, p.WorkingSet64, p.Threads.Count);
+                    all[p.Id] = new Row(p.Id, parent, p.TotalProcessorTime.TotalSeconds, p.WorkingSet64, p.Threads.Count, p.StartTime.ToFileTimeUtc());
                 }
                 catch (Exception e) when (e is Win32Exception or InvalidOperationException or NotSupportedException) { }   // protected system process, or just ended
             }

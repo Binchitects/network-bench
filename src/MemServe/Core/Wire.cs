@@ -23,8 +23,7 @@ public static unsafe class Wire
     {
         if (t_bulk) return;
         t_bulk = true;
-        if (Linux) Libc.setpriority(Libc.PRIO_PROCESS, 0, Libc.BulkNice);
-        else try { Thread.CurrentThread.Priority = ThreadPriority.BelowNormal; } catch (Exception e) when (e is PlatformNotSupportedException or ThreadStateException) { }
+        BulkThread.Enter();
     }
     [ThreadStatic] private static byte[]? t_scratch;
 

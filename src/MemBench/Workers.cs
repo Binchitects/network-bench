@@ -9,6 +9,19 @@ using MemServe.Native;
 
 namespace MemBench;
 
+/// <summary>
+/// Holds the workers back until every one of them is connected (or 8 s have passed). Otherwise the first connections
+/// already fill the CPU or the link while the others are still trying to connect.
+/// </summary>
+public sealed class StartGate(int workers)
+{
+    private readonly ManualResetEventSlim _open = new(workers <= 0);
+    private int _missing = workers;
+
+    public void Arrive() { if (Interlocked.Decrement(ref _missing) == 0) _open.Set(); }
+    public void Wait(CancellationToken stop) { try { _open.Wait(8000, stop); } catch (OperationCanceledException) { } }
+}
+
 /// <summary>Live state of one worker, read by the reporter thread.</summary>
 public sealed class WorkerState(int index)
 {
@@ -24,8 +37,9 @@ public sealed class WorkerState(int index)
     public volatile bool KernelTls;  // the current socket is kernel TLS (changes how it must be aborted)
 }
 
-internal abstract class Worker(BenchOptions o, WorkerState st, Backing? backing, CancellationToken stop)
+internal abstract class Worker(BenchOptions o, WorkerState st, Backing? backing, StartGate gate, CancellationToken stop)
 {
+    private bool _arrived;
     protected readonly BenchOptions O = o;
     protected readonly WorkerState St = st;
     protected readonly Backing? B = backing;
@@ -36,11 +50,21 @@ internal abstract class Worker(BenchOptions o, WorkerState st, Backing? backing,
     public void ThreadMain()
     {
         St.Tid = Platform.CurrentThreadId();
-        Platform.LowerThreadPriority(); // same as the server: bulk threads yield to the sampling thread
+        BulkThread.Enter(); // same as the server: bulk threads yield to the sampling thread
         try { Run(); }
         catch (Exception e) when (Stop.IsCancellationRequested && e is SocketException or IOException or ObjectDisposedException) { }
         catch (Exception e) { St.Error = e is SocketException se ? $"{se.SocketErrorCode}: {se.Message}" : e.Message; }
-        finally { St.Done = true; }
+        finally { St.Done = true; Arrive(); }
+    }
+
+    private void Arrive() { if (!_arrived) { _arrived = true; gate.Arrive(); } }
+
+    /// <summary>Call when connected and before moving data; waits for the other workers the first time.</summary>
+    protected void Connected()
+    {
+        if (_arrived) return;
+        Arrive();
+        gate.Wait(Stop);
     }
 
     protected abstract void Run();
@@ -117,7 +141,7 @@ internal abstract class Worker(BenchOptions o, WorkerState st, Backing? backing,
 }
 
 /// <summary>HTTP/1.1: repeated keep-alive GETs drained with MSG_TRUNC, or one endless PUT fed by sendfile.</summary>
-internal sealed class HttpWorker(BenchOptions o, WorkerState st, Backing? b, CancellationToken stop) : Worker(o, st, b, stop)
+internal sealed class HttpWorker(BenchOptions o, WorkerState st, Backing? b, StartGate gate, CancellationToken stop) : Worker(o, st, b, gate, stop)
 {
     private readonly byte[] _head = new byte[16 * 1024];
 
@@ -128,6 +152,7 @@ internal sealed class HttpWorker(BenchOptions o, WorkerState st, Backing? b, Can
             using var s = Net.Connect(O.Host, O.Port, O.Bind);
             St.Sock = s;
             using var tls = Tls = O.Tls ? StartTls(s, "http/1.1") : null;
+            Connected();
             if (O.Upload)
             {
                 // a body far larger than any test: the server drains it until we close the connection
@@ -182,7 +207,7 @@ internal sealed class HttpWorker(BenchOptions o, WorkerState st, Backing? b, Can
 }
 
 /// <summary>FTP: passive (EPSV, then PASV) data connections; RETR repeated, or one endless STOR.</summary>
-internal sealed class FtpWorker(BenchOptions o, WorkerState st, Backing? b, CancellationToken stop) : Worker(o, st, b, stop)
+internal sealed class FtpWorker(BenchOptions o, WorkerState st, Backing? b, StartGate gate, CancellationToken stop) : Worker(o, st, b, gate, stop)
 {
     private Stream _cs = null!;   // control channel: plain, or TLS after AUTH TLS
     private readonly byte[] _rx = new byte[8192];
@@ -207,6 +232,7 @@ internal sealed class FtpWorker(BenchOptions o, WorkerState st, Backing? b, Canc
         if (code / 100 != 2) throw new IOException($"FTP login failed: {code} {text}");
         Expect(Cmd("TYPE I"), 2, "TYPE I");
         var remote = ((IPEndPoint)ctl.RemoteEndPoint!).Address;
+        Connected();
 
         while (!Stop.IsCancellationRequested)
         {
@@ -286,7 +312,7 @@ internal sealed class FtpWorker(BenchOptions o, WorkerState st, Backing? b, Canc
 }
 
 /// <summary>File I/O on a path (e.g. a cifs mount of the Samba share): striped pread/pwrite, O_DIRECT by default.</summary>
-internal sealed unsafe class FileWorker(BenchOptions o, WorkerState st, Backing? b, CancellationToken stop) : Worker(o, st, b, stop)
+internal sealed unsafe class FileWorker(BenchOptions o, WorkerState st, Backing? b, StartGate gate, CancellationToken stop) : Worker(o, st, b, gate, stop)
 {
     protected override void Run()
     {
