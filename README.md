@@ -86,10 +86,24 @@ The servers use **host networking**, so Docker's NAT and userland proxy are not 
 ## Test servers with Docker
 
 ```bash
-cp .env.example .env        # optional: ports, sizes, credentials
-docker compose up -d --build
+curl -O https://raw.githubusercontent.com/Binchitects/network-bench/main/compose.yaml   # or clone this repository
+docker compose up -d        # memserve and Samba; Samba keeps 11 GB of test files in RAM (SMB_FILES)
 docker compose logs -f      # memserve prints a live Gb/s line every second while traffic flows
 ```
+
+Settings go into a file named `.env` next to it; [.env.example](.env.example) lists them. To build the images yourself, clone the repository and use `docker compose up -d --build`. Only memserve, without compose:
+
+```bash
+docker run -d --name memserve --network host --ulimit memlock=-1 --ulimit nofile=1048576 ghcr.io/binchitects/memserve
+```
+
+The published images are for x64 and ARM64. Their tags are the version (`1.1.0`), its series (`1.1`) and `latest`:
+
+| Image | Contents |
+|---|---|
+| `ghcr.io/binchitects/memserve` | the HTTP, HTTPS, FTP and FTPS server |
+| `ghcr.io/binchitects/memserve-samba` | the SMB server |
+| `ghcr.io/binchitects/memserve-clients` | membench, plus curl, aria2, lftp, smbclient and iperf3 |
 
 Defaults: HTTP `:80`, HTTPS `:443`, FTP and explicit FTPS `:21` (passive `50000-50100`), SMB `:445`, share `\\<host>\bench`, user `bench` / password `bench`. Without a certificate of your own, memserve makes a self-signed one at start (clients need `-k`).
 
@@ -166,8 +180,7 @@ memserve advertises its ports and the Samba share in `/stats` (compose sets the 
 ## membench: find the bottleneck
 
 ```bash
-docker build -t memserve-clients -f docker/clients/Dockerfile .        # membench + curl, aria2, lftp, smbclient, iperf3
-docker run --rm --network host memserve-clients membench http://SERVER/ -c 4
+docker run --rm --network host ghcr.io/binchitects/memserve-clients membench http://SERVER/ -c 4
 ```
 
 Or use the program from the [release package](https://github.com/Binchitects/network-bench/releases/latest); it needs neither .NET nor Docker:
@@ -244,7 +257,7 @@ membench /mnt/smb/10G.bin -c 8
 
 ## Benchmark script
 
-`scripts/bench.sh <server>` runs the full test plan (`membench SERVER`, above) from the clients image and saves the report in `./membench-results/`. For quick manual checks with other tools (curl, aria2c, lftp, smbclient, iperf3), use the same image: `docker run --rm -it --network host memserve-clients`.
+`scripts/bench.sh <server>` runs the full test plan (`membench SERVER`, above) from the clients image and saves the report in `./membench-results/`. For quick manual checks with other tools (curl, aria2c, lftp, smbclient, iperf3), use the same image: `docker run --rm -it --network host ghcr.io/binchitects/memserve-clients`.
 
 ## Measured on the build machine
 

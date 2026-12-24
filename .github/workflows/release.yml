@@ -1,4 +1,4 @@
-# Pushing a tag v<version> publishes a GitHub release: the tested packages, their checksums, and the change log.
+# Pushing a tag v<version> publishes the Docker images and a GitHub release: the tested packages, their checksums, and the change log.
 #   1. set <Version> in src/Directory.Build.props and write the section in CHANGELOG.md
 #   2. git tag v1.2.0 && git push origin v1.2.0
 name: release
@@ -25,8 +25,18 @@ jobs:
     needs: check
     uses: ./.github/workflows/build.yml
 
-  release:
+  images:   # before the release: publishing images again does no harm, a release can be created only once
     needs: build
+    uses: ./.github/workflows/images.yml
+    with: { tag: "${{ github.ref_name }}" }
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+
+  release:
+    needs: images
     runs-on: ubuntu-24.04
     permissions:
       contents: write       # create the release

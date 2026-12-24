@@ -2,6 +2,11 @@
 
 Versions follow [semantic versioning](https://semver.org). Each release's packages are on the [releases page](https://github.com/Binchitects/network-bench/releases).
 
+## [Unreleased]
+
+### Added
+- **Docker images** for x64 and ARM64 on GitHub's registry: `ghcr.io/binchitects/memserve`, `memserve-clients` (membench and other clients) and `memserve-samba`. `compose.yaml` and `scripts/bench.sh` use them, so nothing has to be built any more. They are also available for 1.1.0.
+
 ## [1.1.0] - 2026-12-24
 
 The first release with ready-to-run packages. membench now also tests the machine itself and what an app costs it.

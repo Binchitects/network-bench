@@ -3,6 +3,8 @@
 #   samba    : SMB2/3 serving real files from a tmpfs (RAM) mount
 # Host networking: no NAT, no docker-proxy, so Docker adds no data-path overhead.
 # Ports and sizes come from .env (see .env.example).
+#   docker compose up -d           uses the published images; this file alone is enough
+#   docker compose up -d --build   builds them from this repository
 name: netbench
 
 x-common: &common
@@ -16,7 +18,7 @@ services:
   memserve:
     <<: *common
     build: { context: ., dockerfile: docker/memserve/Dockerfile }
-    image: memserve:latest
+    image: ghcr.io/binchitects/memserve:${NETBENCH_VERSION:-latest}
     # CPUs memserve may run on. On hybrid Intel CPUs pin to the P-cores (e.g. 0-15 on an i7-13700K):
     # TLS runs ~3x faster there than on E-cores. Empty = all CPUs.
     cpuset: "${MEMSERVE_CPUSET:-}"
@@ -44,7 +46,7 @@ services:
   samba:
     <<: *common
     build: { context: docker/samba }
-    image: memserve-samba:latest
+    image: ghcr.io/binchitects/memserve-samba:${NETBENCH_VERSION:-latest}
     tmpfs:
       - /data:size=${SMB_TMPFS_SIZE:-16g},mode=1777
     environment:
