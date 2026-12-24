@@ -20,7 +20,7 @@ The first release with ready-to-run packages. membench now also tests the machin
 
 ### Fixed
 - **memserve kept idle for a long time could be up to 400 times slower at first.** A machine short of memory had moved the server's test data to swap, so downloads waited for the disk until it was read back. memserve now locks the data in RAM, or keeps it in use where locking is not allowed.
-- **Hundreds of connections at once failed on Windows and macOS.** The server now accepts connections ahead of moving data there too, membench opens at most 64 at the same moment, and no connection moves data before all of them are open. This also shortens the start on Linux.
+- **Hundreds of connections at once failed on Windows and macOS.** The server now accepts connections ahead of moving data there too, membench opens at most 64 at the same moment, and no connection moves data before the server has accepted all of them. This also shares the bandwidth more fairly there.
 - On an overloaded machine a run could be measured for less time than asked. It now always gets the full time.
 - The TLS cipher tests are skipped outside Linux, where a program cannot choose the cipher. On Windows they ran with another cipher than their name said; on macOS they failed.
 - The advice to load the kernel TLS module appears only when the server runs Linux.

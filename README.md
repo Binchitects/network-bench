@@ -412,6 +412,7 @@ Run membench first: it tells you which of these matters.
 - memserve uses one flat directory. FTPS is explicit only (no implicit FTPS on port 990), and data connections don't require TLS session reuse.
 - SMB files are real tmpfs files, so their size is real RAM.
 - membench speaks HTTP/1.1 and HTTPS (Content-Length or read-until-close), FTP and explicit FTPS in passive mode, and files. It has no native SMB client: use a cifs mount on Linux or a mapped drive on Windows, plus file mode.
+- macOS opens TLS connections slowly: on GitHub's Intel Macs, 128 of them took about a minute (not part of the measured time).
 - On Windows and macOS the packages are tested on GitHub's virtual machines, not on physical hardware.
 - `membench impact`: disk use of an app and the machine's disk, network and pressure numbers need Linux (Windows shows the app's disk use too). For containers, what the app itself uses is shown on Linux with cgroup v2.
 - When membench stops mid-download it aborts its connections, and memserve stops sending once it sees the client hang up. memserve treats a client that half-closes during a bulk kTLS download as gone.
