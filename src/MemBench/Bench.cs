@@ -70,6 +70,7 @@ internal sealed class Bench(BenchOptions o)
 
         // keep starting threads and taking samples while the workers fill every CPU (Windows and macOS; Linux ignores this)
         try { Thread.CurrentThread.Priority = ThreadPriority.AboveNormal; } catch (Exception e) when (e is PlatformNotSupportedException or ThreadStateException) { }
+        var startedAt = Stopwatch.StartNew();
         var gate = new StartGate(o.Connections) { Memserve = _server != null };
         var threads = _st.Select(s =>
         {
@@ -85,13 +86,14 @@ internal sealed class Bench(BenchOptions o)
         }).ToArray();
 
         // measure only once every connection is actually moving data (connecting alone proves nothing)
+        gate.Wait(_stop.Token);
         var connectBy = Stopwatch.StartNew();
         while (!_st.All(s => s.Ready || s.Done) && connectBy.Elapsed.TotalSeconds < 15) Thread.Sleep(5);
         foreach (var s in _st.Where(s => s.Error != null).GroupBy(s => s.Error)) Say($"  error ({s.Count()}x): {s.Key}");
         if (!_st.Any(s => s.Ready && !s.Done)) { Say("no worker could start; nothing measured"); return 1; }
         int idle = _st.Count(s => !s.Ready && !s.Done);
-        if (idle > 0) _notes.Add($"{idle} of {o.Connections} connections had moved no data after 15s; the server is not serving them (overloaded or limited)");
-        else Say($"  all {o.Connections} {(o.Proto == Proto.File ? "threads" : "connections")} moving data after {connectBy.Elapsed.TotalSeconds:0.00}s");
+        if (idle > 0) _notes.Add($"{idle} of {o.Connections} connections had moved no data after {startedAt.Elapsed.TotalSeconds:0}s; the server is not serving them (overloaded or limited)");
+        else Say($"  all {o.Connections} {(o.Proto == Proto.File ? "threads" : "connections")} moving data after {startedAt.Elapsed.TotalSeconds:0.00}s");
 
         var link = _st.Where(s => s.Sock != null && !s.Done).Select(s => Net.LinkOf(s.Sock)).FirstOrDefault(l => l != null);
         if (_st.FirstOrDefault(s => s.TlsInfo != null)?.TlsInfo is { } ti) Say($"  tls: {ti}");

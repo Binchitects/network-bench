@@ -10,8 +10,8 @@ using MemServe.Native;
 namespace MemBench;
 
 /// <summary>
-/// Holds the workers back until every one of them is connected (or 8 s have passed). Otherwise the first connections
-/// already fill the CPU or the link while the others are still trying to connect.
+/// Holds the workers back until every one of them is connected. Otherwise the first connections already fill the CPU or
+/// the link while the others are still trying to connect. Gives up when nobody new arrives for 5 s, or after 30 s.
 /// </summary>
 public sealed class StartGate(int workers)
 {
@@ -21,7 +21,17 @@ public sealed class StartGate(int workers)
     public bool Memserve { get; init; }
 
     public void Arrive() { if (Interlocked.Decrement(ref _missing) == 0) _open.Set(); }
-    public void Wait(CancellationToken stop) { try { _open.Wait(8000, stop); } catch (OperationCanceledException) { } }
+
+    public void Wait(CancellationToken stop)
+    {
+        try
+        {
+            for (int i = 0, seen = int.MaxValue; i < 6 && Volatile.Read(ref _missing) is var missing && missing < seen; i++, seen = missing)
+                if (_open.Wait(5000, stop)) return;
+            _open.Set();   // everybody starts at the same time, also when some are missing
+        }
+        catch (OperationCanceledException) { }
+    }
 }
 
 /// <summary>Live state of one worker, read by the reporter thread.</summary>

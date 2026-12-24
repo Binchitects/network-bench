@@ -119,7 +119,9 @@ public static unsafe class Wire
         while (sent < count)
         {
             byte* p = b.Slice(virtualOffset + sent, Math.Min(count - sent, 1 << 20), out long len);
-            int n = s.Send(new ReadOnlySpan<byte>(p, (int)len), SocketFlags.None);
+            int n;
+            try { n = s.Send(new ReadOnlySpan<byte>(p, (int)len), SocketFlags.None); }
+            catch (SocketException e) when (e.SocketErrorCode == SocketError.NoBufferSpaceAvailable) { Thread.Sleep(5); continue; } // macOS with hundreds of connections: temporary
             if (n <= 0) throw new SocketException((int)SocketError.ConnectionReset);
             sent += n;
             stats.AddOut(n);

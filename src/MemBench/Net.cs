@@ -156,7 +156,10 @@ internal static unsafe class Net
             else if (Linux)
                 n = Libc.send(fd, b.Ptr + off, (nuint)Math.Min(want, 1 << 20), Libc.MSG_NOSIGNAL);
             else
-                return s.Send(new ReadOnlySpan<byte>(b.Ptr + off, (int)Math.Min(want, 1 << 20)), SocketFlags.None);
+            {
+                try { return s.Send(new ReadOnlySpan<byte>(b.Ptr + off, (int)Math.Min(want, 1 << 20)), SocketFlags.None); }
+                catch (SocketException e) when (e.SocketErrorCode == SocketError.NoBufferSpaceAvailable) { Thread.Sleep(5); continue; } // macOS with hundreds of connections: temporary
+            }
             if (n > 0) return n;
             if (n == 0) throw new SocketException((int)SocketError.ConnectionReset);
             int err = Libc.Errno;
