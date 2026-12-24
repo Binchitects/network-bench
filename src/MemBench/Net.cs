@@ -15,7 +15,30 @@ internal static unsafe class Net
     private static bool Linux => Platform.Linux;
     [ThreadStatic] private static byte[]? t_buf;
 
+    // macOS and Windows keep only 128-200 connections waiting to be accepted and drop or refuse the rest,
+    // so hundreds of workers must not all knock at the same moment
+    private static readonly SemaphoreSlim s_connecting = new(64);
+    private static volatile bool s_connected;
+
+    /// <summary>Connects. Once one connection has worked, a refusal means the server's queue is full: try again for up to 5 s.</summary>
     public static Socket Connect(string host, int port, IPAddress? bind)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            s_connecting.Wait();
+            try
+            {
+                var s = ConnectOnce(host, port, bind);
+                s_connected = true;
+                return s;
+            }
+            catch (SocketException e) when (e.SocketErrorCode == SocketError.ConnectionRefused && s_connected && attempt < 20) { }
+            finally { s_connecting.Release(); }
+            Thread.Sleep(250);
+        }
+    }
+
+    private static Socket ConnectOnce(string host, int port, IPAddress? bind)
     {
         var addrs = IPAddress.TryParse(host, out var ip) ? [ip] : Dns.GetHostAddresses(host);
         if (bind != null) addrs = addrs.Where(a => a.AddressFamily == bind.AddressFamily).ToArray();

@@ -113,7 +113,7 @@ The plan: **12 scenarios, 54 test cases**. Each run is its own membench process 
 | Object size | HTTP keep-alive GETs of 64K, 1M, 16M and 256M objects, plus HTTPS 1M (16 connections; also reports requests/s) |
 | Client receive path | zero-copy `MSG_TRUNC` against copying into 64K, 256K and 1M buffers (Linux) |
 | Client send path | `sendfile` against copying (Linux) |
-| TLS cost | AES-128-GCM (baseline), AES-256-GCM, ChaCha20-Poly1305, server-only TLS (ciphertext dropped unread), client user-space TLS |
+| TLS cost | AES-128-GCM (baseline), AES-256-GCM, ChaCha20-Poly1305, server-only TLS (ciphertext dropped unread), client user-space TLS (the ciphers and the last one: Linux) |
 | Many connections | HTTP 256 and 512 connections, HTTPS 128 |
 | Sustained load | HTTP and HTTPS, 16 connections, 15 s runs: the whole time series |
 | SMB share | read with 1 and 8 threads, write with 4 threads, through the OS client |
@@ -130,6 +130,7 @@ The plan: **12 scenarios, 54 test cases**. Each run is its own membench process 
   - fairness between connections (Jain's index), CPU cores on both ends, Gb/s per server core, RTT and retransmits.
 - **Baseline comparisons:** in scenarios with a baseline, each case is compared with it using Welch's t-test on log throughput (a ratio of geometric means). The difference is reported with its 95% CI and marked *significant* when p < 0.05; otherwise it is within the noise. Connection sweeps show this as the speedup over 1 connection.
 - **Round consistency:** the report checks whether a whole round ran slower than the others. It also notes when memserve had started less than 10 minutes before the run: on the test machine a freshly started memserve ran 10–20% slower for its first 3–8 minutes. Start memserve a few minutes before a run.
+- **Test data stays in RAM:** memserve locks its pattern in memory (`locked in RAM` in its first lines) so that an idle server isn't swapped out. Without Docker, that needs `ulimit -l unlimited`; otherwise it touches the data twice a minute, which makes swapping unlikely.
 
 **Statuses**
 - **PASS**: nothing looked wrong.
@@ -177,7 +178,7 @@ membench.exe https://SERVER/ -k -c 8
 membench.exe Z:\10G.bin -c 8            &:: SMB: read a file on a share mapped with "net use Z: \\SERVER\bench"
 ```
 
-**On Windows** everything works, with these differences: data is copied (there's no `MSG_TRUNC` or `sendfile`), TLS is SChannel (`SslStream`; `--cipher` only forces TLS 1.3), file mode uses unbuffered I/O (`FILE_FLAG_NO_BUFFERING`), and per-thread CPU comes from the Windows thread times. A Windows client is therefore CPU-bound earlier than a Linux one, and membench says so in its verdict. `MEMBENCH_PORTABLE=1` makes the Linux build use the same portable code paths.
+**On Windows** everything works, with these differences: data is copied (there's no `MSG_TRUNC` or `sendfile`), TLS is SChannel (`SslStream`; `--cipher` only forces TLS 1.3, so the suite skips the cipher tests), file mode uses unbuffered I/O (`FILE_FLAG_NO_BUFFERING`), and per-thread CPU comes from the Windows thread times. A Windows client is therefore CPU-bound earlier than a Linux one, and membench says so in its verdict. `MEMBENCH_PORTABLE=1` makes the Linux build use the same portable code paths.
 
 Memory: about 45 MB at 1 connection and 55–90 MB at 64. Each connection gets a 256 KB receive buffer (copy mode and TLS; `--buffer`), and uploads come from a 16 MB pattern (`--backing`).
 

@@ -18,6 +18,12 @@ The first release with ready-to-run packages. membench now also tests the machin
 - memserve and membench share one version number (`src/Directory.Build.props`).
 - `results.json` of a network run now has `"kind": "network"`.
 
+### Fixed
+- **memserve kept idle for a long time could be up to 400 times slower at first.** A machine short of memory had moved the server's test data to swap, so downloads waited for the disk until it was read back. memserve now locks the data in RAM, or keeps it in use where locking is not allowed.
+- **Hundreds of connections at once failed on Windows and macOS.** The server now accepts connections ahead of moving data there too, and membench opens at most 64 at the same moment.
+- The TLS cipher tests are skipped outside Linux, where a program cannot choose the cipher. On Windows they ran with another cipher than their name said; on macOS they failed.
+- The advice to load the kernel TLS module appears only when the server runs Linux.
+
 ## [1.0.0] - 2026-12-19
 
 In the repository only; there were no packages.

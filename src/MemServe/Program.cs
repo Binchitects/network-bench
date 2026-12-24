@@ -15,7 +15,7 @@ try { backing = Backing.Create(opt.BackingSize); }
 catch (Exception e) { Console.Error.WriteLine($"cannot allocate backing store: {e.Message}"); return 1; }
 var fs = new VirtualFs(backing, opt.Files);
 var stats = new Stats();
-Console.WriteLine($"  pattern : {Sizes.Human(backing.Size)} random data in RAM, filled in {sw.ElapsedMilliseconds} ms, {(backing.ZeroCopy ? "memfd + sendfile out, MSG_TRUNC in: zero-copy" : "copy mode")}");
+Console.WriteLine($"  pattern : {Sizes.Human(backing.Size)} random data in RAM, filled in {sw.ElapsedMilliseconds} ms, {(backing.ZeroCopy ? "memfd + sendfile out, MSG_TRUNC in: zero-copy" : "copy mode")}{(backing.KeepInRam() ? ", locked in RAM" : "")}");
 Console.WriteLine($"  files   : {string.Join(' ', fs.List().Select(e => e.Name))}  (+ any <size>.bin on demand)");
 
 Tls? tls = null;

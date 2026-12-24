@@ -10,6 +10,7 @@ x-common: &common
   restart: unless-stopped
   ulimits:
     nofile: { soft: 1048576, hard: 1048576 }
+    memlock: -1   # lets memserve lock its test data in RAM, so an idle server is not swapped out
 
 services:
   memserve:

@@ -83,6 +83,28 @@ public sealed unsafe class Backing : IDisposable
         return Ptr + off;
     }
 
+    /// <summary>
+    /// Keeps the pattern in RAM while the server is idle. Otherwise a machine that is short of memory moves it to swap,
+    /// and the next test measures the disk until all of it has been read back. Locks it where the system allows that
+    /// (Linux: `ulimit -l`); elsewhere a thread touches every page twice a minute, so it never looks unused.
+    /// Returns true when it is locked.
+    /// </summary>
+    public bool KeepInRam()
+    {
+        if (OperatingSystem.IsLinux() && Libc.mlock((IntPtr)Ptr, (nuint)Size) == 0) return true;
+        new Thread(() =>
+        {
+            while (true)
+            {
+                Thread.Sleep(30_000);
+                byte x = 0;
+                for (long i = 0; i < Size; i += 4096) x ^= Volatile.Read(ref Ptr[i]);
+                GC.KeepAlive(x);
+            }
+        }) { IsBackground = true, Name = "keep-in-ram", Priority = ThreadPriority.BelowNormal }.Start();
+        return false;
+    }
+
     public void Dispose()
     {
         if (Fd >= 0) Libc.close(Fd);

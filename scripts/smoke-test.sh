@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Runs the packaged programs the way a user does, on any platform: every network test, the system test, and an impact
-# test of a load whose effect is known.   scripts/smoke-test.sh <folder with membench and memserve>
-# Needs curl and python. Takes about 9 minutes. Ports: 18088, 18443, 12121 and 52000-52600.
+# test of a load whose effect is known.   scripts/smoke-test.sh <folder with membench and memserve> [network|machine]
+# Needs curl and python. Takes about 9 minutes; the two halves can run on two machines. Ports: 18088, 18443, 12121
+# and 52000-52600.
 set -euo pipefail
-bin=$(cd "${1:?usage: $0 <folder with membench and memserve>}" && pwd)
+bin=$(cd "${1:?usage: $0 <folder with membench and memserve> [network|machine]}" && pwd)
+part=${2:-all}
+case $part in all|network|machine) ;; *) echo "unknown part: $part" >&2; exit 2 ;; esac
 here=$(cd "$(dirname "$0")" && pwd)
 exe=""; [ -e "$bin/membench.exe" ] && exe=.exe
 membench=$bin/membench$exe memserve=$bin/memserve$exe
@@ -22,6 +25,7 @@ step versions
 want=$(sed -n 's|.*<Version>\(.*\)</Version>.*|\1|p' "$here/../src/Directory.Build.props")
 [ "$("$membench" --version | tr -d '\r')" = "membench $want" ] || fail "wrong version, want $want"
 
+if [ "$part" != machine ]; then
 step "network: every test case once"
 "$memserve" --http-port 18088 --https-port 18443 --ftp-port 12121 --ftp-pasv-ports 52000-52600 --backing 64M --stats-interval 0 > memserve.log 2>&1 &
 pids+=($!)
@@ -31,7 +35,9 @@ cat memserve.log
 MEMBENCH_ROUNDS=1 MEMBENCH_SECONDS=1 "$membench" 127.0.0.1:18088 > network.log || { cat network.log; fail "network tests"; }
 sed -n '/^Summary/,$p' network.log
 kill "${pids[0]}"; pids=()
+fi
 
+if [ "$part" != network ]; then
 step "system"
 MEMBENCH_ROUNDS=2 "$membench" system
 "$py" - "$(newest system)" <<'PY'
@@ -70,5 +76,6 @@ assert cpu["median_on"] > cpu["median_off"] + 0.5, f"CPU in use {cpu['median_off
 print(f"OK: machine at {cpu['median_off']:.2f} cores while paused, {cpu['median_on']:.2f} while running")
 PY
 kill -0 "${pids[0]}" || fail "the paused process did not survive"
+fi
 
 step "all good"

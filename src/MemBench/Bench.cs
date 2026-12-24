@@ -238,7 +238,7 @@ internal sealed class Bench(BenchOptions o)
         var (verdict, why, hint) = Diagnose(w, bps, link, rttMs);
         var series = Series(a.T, b.T);
         double reqPerSec = (b.Requests - a.Requests) / w.Seconds;
-        if (serverTls?.StartsWith("user space") == true && verdict.StartsWith("SERVER"))
+        if (serverTls?.StartsWith("user space") == true && verdict.StartsWith("SERVER") && _before!.Threads.Count > 0) // per-thread CPU = a Linux server
             hint += "; memserve encrypts in user space: `sudo modprobe tls` on the server enables kernel TLS (about +50%)";
 
         if (o.Json)
@@ -312,7 +312,7 @@ internal sealed class Bench(BenchOptions o)
             if (!file && !o.Upload && !o.RxTrunc && !o.Tls) hint = "use --rx trunc (default) to drop data without copying it; " + hint;
             bool userTls = _st.Any(s => s.TlsInfo?.Contains("user space") == true);
             if (o.Tls) hint = (o.Upload ? "the client encrypts every byte" : "the client decrypts every byte: --tls-rx discard measures the server alone")
-                              + (userTls ? "; client TLS runs in user space (load the tls module: sudo modprobe tls)" : "")
+                              + (userTls && Platform.Linux ? "; client TLS runs in user space (load the tls module: sudo modprobe tls)" : "")
                               + (o.Cipher != "aes128" ? "; --cipher aes128 is the cheapest suite with AES-NI" : "") + "; " + hint;
             return ("CLIENT-BOUND", $"the busiest client thread uses {Fmt.Pct(w.ClientTop)} of a core", hint);
         }

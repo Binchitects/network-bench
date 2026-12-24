@@ -52,6 +52,9 @@ internal static unsafe partial class Libc
     public static partial int madvise(IntPtr addr, nuint length, int advice);
 
     [LibraryImport(Lib, SetLastError = true)]
+    public static partial int mlock(IntPtr addr, nuint length);
+
+    [LibraryImport(Lib, SetLastError = true)]
     public static partial nint sendfile(int out_fd, int in_fd, ref long offset, nuint count);
 
     [LibraryImport(Lib, SetLastError = true)]

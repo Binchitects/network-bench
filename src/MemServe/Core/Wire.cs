@@ -24,6 +24,7 @@ public static unsafe class Wire
         if (t_bulk) return;
         t_bulk = true;
         if (Linux) Libc.setpriority(Libc.PRIO_PROCESS, 0, Libc.BulkNice);
+        else try { Thread.CurrentThread.Priority = ThreadPriority.BelowNormal; } catch (Exception e) when (e is PlatformNotSupportedException or ThreadStateException) { }
     }
     [ThreadStatic] private static byte[]? t_scratch;
 
@@ -170,7 +171,7 @@ public static unsafe class Wire
         return done;
     }
 
-    public static Socket Listen(System.Net.IPAddress bind, int port, int backlog = 512)
+    public static Socket Listen(System.Net.IPAddress bind, int port)
     {
         Socket l;
         if (bind.AddressFamily == AddressFamily.InterNetworkV6)
@@ -181,7 +182,7 @@ public static unsafe class Wire
         else l = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
         l.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
         l.Bind(new System.Net.IPEndPoint(bind, port));
-        l.Listen(backlog);
+        l.Listen(); // the longest queue the system allows: hundreds of connections can arrive at once
         return l;
     }
 

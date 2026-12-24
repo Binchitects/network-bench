@@ -12,6 +12,10 @@ permissions:
 
 jobs:
   smoke:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix: { part: [network, machine] }   # independent of each other, so they run at the same time
     runs-on: ${{ inputs.os }}
     timeout-minutes: 40
     defaults:
@@ -37,14 +41,16 @@ jobs:
         run: sudo modprobe tls || echo "no tls module here; HTTPS is tested in user space"
       - name: smoke test
         if: ${{ !contains(inputs.rid, 'musl') }}
-        run: scripts/smoke-test.sh program
+        env: { PART: "${{ matrix.part }}" }
+        run: scripts/smoke-test.sh program "$PART"
       - name: smoke test in Alpine
         if: ${{ contains(inputs.rid, 'musl') }}
+        env: { PART: "${{ matrix.part }}" }
         run: |
-          docker run --rm --init -v "$PWD:/src" -w /src alpine:3.22 sh -c \
-            'apk add --no-cache -q bash curl python3 libstdc++ libgcc openssl && scripts/smoke-test.sh program'
+          docker run --rm --init -e PART -v "$PWD:/src" -w /src alpine:3.22 sh -c \
+            'apk add --no-cache -q bash curl python3 libstdc++ libgcc openssl && scripts/smoke-test.sh program "$PART"'
       - name: impact on a container
-        if: inputs.rid == 'linux-x64'
+        if: inputs.rid == 'linux-x64' && matrix.part == 'machine'
         run: |
           docker run -d --rm --name load alpine:3.22 sh -c 'i=0; while [ $i -lt 4 ]; do (while :; do :; done) & i=$((i+1)); done; wait'
           MEMBENCH_ROUNDS=2 MEMBENCH_SETTLE=1 program/membench impact container:load

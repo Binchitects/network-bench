@@ -447,9 +447,15 @@ internal sealed class Suite(string server)
         if (!Platform.Linux) rx.SkipReason = tx.SkipReason = "zero-copy client paths exist only on Linux";
 
         var tls = S("TLS cost", "HTTPS download, 8 connections: ciphers and engines compared with AES-128-GCM");
-        tls.Baseline = Add(tls, https, "AES-128-GCM, client decrypts", "HTTPS", "download", 8, [.. k, "--cipher", "aes128"]);
-        Add(tls, https, "AES-256-GCM, client decrypts", "HTTPS", "download", 8, [.. k, "--cipher", "aes256"]);
-        Add(tls, https, "ChaCha20-Poly1305, client decrypts", "HTTPS", "download", 8, [.. k, "--cipher", "chacha20"]);
+        CaseResult[] ciphers =
+        [
+            Add(tls, https, "AES-128-GCM, client decrypts", "HTTPS", "download", 8, [.. k, "--cipher", "aes128"]),
+            Add(tls, https, "AES-256-GCM, client decrypts", "HTTPS", "download", 8, [.. k, "--cipher", "aes256"]),
+            Add(tls, https, "ChaCha20-Poly1305, client decrypts", "HTTPS", "download", 8, [.. k, "--cipher", "chacha20"]),
+        ];
+        if (Platform.Linux) tls.Baseline = ciphers[0];
+        else if (https != null)
+            foreach (var c in ciphers) { c.Status = "SKIP"; c.Findings.Add("a program can choose the cipher only on Linux"); }
         Add(tls, https, "server only (ciphertext dropped unread)", "HTTPS", "download", 8, [.. k, "--tls-rx", "discard"]);
         if (Platform.Linux)
             Add(tls, https, "client user-space TLS (no kernel TLS)", "HTTPS", "download", 8, [.. k, "--ktls", "off"]);
@@ -537,7 +543,7 @@ internal sealed class Suite(string server)
         return r;
     }
 
-    private static void Check(CaseResult c)
+    private void Check(CaseResult c)
     {
         int n = c.Runs.Count;
         var failed = c.Runs.Where(r => !r.Ok).ToList();
@@ -548,7 +554,7 @@ internal sealed class Suite(string server)
         var starved = c.Runs.Where(r => r.Ok && r.Starved > 0).ToList();
         if (starved.Count > 0)
             c.Warn($"in {starved.Count} of {c.N} runs up to {starved.Max(r => r.Starved)} of {c.Connections} connections got under 10% of the average rate (unfair sharing)");
-        if (c.Protocol is "HTTPS" or "FTPS" && c.ServerTls?.StartsWith("user space") == true)
+        if (c.Protocol is "HTTPS" or "FTPS" && _info.TlsEngine == "openssl" && c.ServerTls?.StartsWith("user space") == true) // openssl = a Linux server
             c.Warn("the server encrypts in user space; `sudo modprobe tls` on the server enables kernel TLS (+50% or more)");
         if (c.LinkGbps is { } link && c.Link != "lo" && c.Gbps < 0.5 && link >= 1)
             c.Warn($"only {c.Gbps:0.00} Gb/s on a {link:0.#} Gb/s link");
