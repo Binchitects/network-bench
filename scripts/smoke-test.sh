@@ -56,7 +56,8 @@ MEMBENCH_ROUNDS=6 MEMBENCH_SETTLE=1 "$membench" impact "$py" "$burn" || { cat "$
 import json, os, sys
 r = json.load(open(sys.argv[1] + "/results.json", encoding="utf-8"))
 m = {x["id"]: x for x in r["metrics"]}["cpu_all"]
-assert m["result"] == "slower" and m["change_pct"] < -20, f"CPU test: {m['change_pct']}% ({m['result']})"
+# not the verdict: on a noisy shared CI machine "unclear" can be the honest one after 6 rounds (unit tests cover the verdicts)
+assert m["change_pct"] < -20, f"CPU test: {m['change_pct']}% ({m['result']})"
 cores = sorted(u["cpu_cores"] for u in r["app_use_when_quiet"])[len(r["app_use_when_quiet"]) // 2]
 assert cores > 0.6 * os.cpu_count(), f"the load uses all {os.cpu_count()} CPUs, measured {cores}"
 cpu = [x for x in r["machine_when_quiet"] if x["name"] == "CPU in use"][0]
