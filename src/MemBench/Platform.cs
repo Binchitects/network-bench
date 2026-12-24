@@ -46,6 +46,24 @@ internal static partial class Platform
         return RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? FcntlArm64(fd, F_NOCACHE, 0, 0, 0, 0, 0, 0, 1) : FcntlX64(fd, F_NOCACHE, 1);
     }
 
+    [LibraryImport("libc", SetLastError = true)]
+    private static unsafe partial int sched_setaffinity(int pid, nuint size, ulong* mask);
+
+    private static readonly int[] s_fast = MemServe.Util.CpuInfo.FastCores().Where(c => c < 1024).ToArray();
+
+    /// <summary>
+    /// Hybrid CPUs (Linux): keeps the calling thread on the fast cores. Otherwise a single-thread result depends mostly
+    /// on which kind of core the scheduler happened to pick. It still competes with every other program there.
+    /// </summary>
+    public static unsafe void PreferFastCores()
+    {
+        if (s_fast.Length == 0) return;
+        ulong* mask = stackalloc ulong[16];
+        new Span<ulong>(mask, 16).Clear();
+        foreach (int c in s_fast) mask[c / 64] |= 1UL << (c % 64);
+        sched_setaffinity(0, 128, mask);   // 0 = this thread only
+    }
+
     [LibraryImport("libc", EntryPoint = "kill", SetLastError = true)]
     private static partial int KillNative(int pid, int sig);
 

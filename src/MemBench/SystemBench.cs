@@ -104,7 +104,7 @@ internal sealed class SystemBench
             var env = Output.Machine();
             foreach (var (k, v) in env.Where(e => e.Key is "System" or "CPU" or "Memory")) Console.WriteLine($"  {k.ToLowerInvariant(),-7}: {v}");
             if (_app != null) Console.WriteLine($"  app    : {_app.Describe}; when off: {_app.OffState}");
-            if (MemServe.Util.CpuInfo.HybridNote() != null) _notes.Add("this CPU has fast and slow cores: single-thread results vary with the core the system picks");
+            if (MemServe.Util.CpuInfo.FastCores() is { Count: > 0 } fast) _notes.Add($"this CPU has fast and slow cores: single-thread tests run on the {fast.Count} fast ones");
             Console.WriteLine("  preparing the test memory and disk file ...");
 
             using var set = new ProbeSet(output.Dir);

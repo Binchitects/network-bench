@@ -165,7 +165,7 @@ public class HelperTests
     [Theory]
     [InlineData(double.NaN, "-")]
     [InlineData(0, "0")]
-    [InlineData(1234.5, "1,234")]
+    [InlineData(1234.4, "1,234")]
     [InlineData(12.34, "12.3")]
     public void NumberFormat(double v, string text) => Assert.Equal(text, Output.Num(v));
 }

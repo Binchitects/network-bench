@@ -19,6 +19,15 @@ public static class CpuInfo
                $"Pin to the P-cores for repeatable numbers (taskset -c {Ranges(p)}, or MEMSERVE_CPUSET={Ranges(p)} in docker compose)";
     }
 
+    /// <summary>The fast cores this process may use on a hybrid CPU when it may use slow ones too, else empty.</summary>
+    public static IReadOnlyCollection<int> FastCores()
+    {
+        if (HybridNote() == null) return [];
+        var p = ReadList("/sys/devices/cpu_core/cpus");
+        if (AllowedCpus() is { Count: > 0 } allowed) p.IntersectWith(allowed);
+        return p;
+    }
+
     private static HashSet<int> AllowedCpus()
     {
         try

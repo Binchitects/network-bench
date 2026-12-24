@@ -31,6 +31,7 @@ internal abstract class Probe
         {
             var t = new Thread(() =>
             {
+                if (n == 1) Platform.PreferFastCores();
                 gate.SignalAndWait();
                 long start = Stopwatch.GetTimestamp();
                 try { units[i] = body(i, () => Stopwatch.GetTimestamp() - start < limit); }
@@ -307,7 +308,7 @@ internal sealed class HandoffProbe : Probe
         using var ping = new AutoResetEvent(false);
         using var pong = new AutoResetEvent(false);
         bool stop = false;
-        var other = new Thread(() => { while (true) { ping.WaitOne(); if (Volatile.Read(ref stop)) return; pong.Set(); } }) { IsBackground = true };
+        var other = new Thread(() => { Platform.PreferFastCores(); while (true) { ping.WaitOne(); if (Volatile.Read(ref stop)) return; pong.Set(); } }) { IsBackground = true };
         other.Start();
         var trips = new List<long>(1 << 16);
         Threads(1, seconds, (_, go) =>
@@ -350,6 +351,7 @@ internal sealed class LoopbackStreamProbe : LoopbackProbe
         {
             var sender = new Thread(() =>
             {
+                Platform.PreferFastCores();
                 var buf = new byte[256 << 10];
                 try { while (true) s.Send(buf); } catch (Exception e) when (e is SocketException or ObjectDisposedException) { }
             }) { IsBackground = true };
@@ -384,6 +386,7 @@ internal sealed class LoopbackPingProbe : LoopbackProbe
         {
             var echo = new Thread(() =>
             {
+                Platform.PreferFastCores();
                 var buf = new byte[64];
                 try { while (true) { int n = s.Receive(buf); if (n <= 0) return; s.Send(buf, 0, n, SocketFlags.None); } }
                 catch (Exception e) when (e is SocketException or ObjectDisposedException) { }

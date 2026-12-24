@@ -29,13 +29,8 @@ jobs:
       - run: dotnet test tests/MemBench.Tests -c Release
 
   package:
-    name: package (${{ matrix.for }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        include:
-          - { os: ubuntu-24.04, for: linux and windows }
-          - { os: macos-15, for: macos }   # Apple silicon only starts signed programs; the SDK signs them on a Mac
+    name: package (linux and windows)
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -44,65 +39,54 @@ jobs:
       - run: scripts/package.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: packages-${{ runner.os }}
+          name: packages-linux-windows
+          path: artifacts/netbench-*
+          if-no-files-found: error
+          retention-days: 7
+
+  package-macos:
+    name: package (macos)   # Apple silicon only starts signed programs; the SDK signs them on a Mac
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { dotnet-version: 10.0.x }
+      - run: scripts/package.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-macos
           path: artifacts/netbench-*
           if-no-files-found: error
           retention-days: 7
 
   test:
-    name: run ${{ matrix.rid }}
     needs: package
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         include:
           - { rid: linux-x64, os: ubuntu-24.04 }
           - { rid: linux-arm64, os: ubuntu-24.04-arm }
-          - { rid: linux-musl-x64, os: ubuntu-24.04, container: true }
-          - { rid: linux-musl-arm64, os: ubuntu-24.04-arm, container: true }
+          - { rid: linux-musl-x64, os: ubuntu-24.04 }
+          - { rid: linux-musl-arm64, os: ubuntu-24.04-arm }
           - { rid: win-x64, os: windows-2025 }
           - { rid: win-arm64, os: windows-11-arm }
+    name: run ${{ matrix.rid }}
+    uses: ./.github/workflows/test.yml
+    with: { rid: "${{ matrix.rid }}", os: "${{ matrix.os }}", packages: packages-linux-windows }
+
+  test-macos:
+    needs: package-macos
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - { rid: osx-arm64, os: macos-15 }
           - { rid: osx-x64, os: macos-15-intel }
-    defaults:
-      run: { shell: bash }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: packages-${{ startsWith(matrix.rid, 'osx') && 'macOS' || 'Linux' }}
-          path: packages
-      - name: unpack
-        env: { RID: "${{ matrix.rid }}" }
-        run: |
-          mkdir unpacked && cd unpacked
-          case $RID in
-            win-*) 7z x -y ../packages/netbench-*-"$RID".zip > /dev/null ;;
-            *) tar xzf ../packages/netbench-*-"$RID".tar.gz ;;
-          esac
-          mv netbench-* ../program && ls -l ../program
-      - name: load kernel TLS
-        if: runner.os == 'Linux'
-        run: sudo modprobe tls || echo "no tls module here; HTTPS is tested in user space"
-      - name: smoke test
-        if: ${{ !matrix.container }}
-        run: scripts/smoke-test.sh program
-      - name: smoke test in Alpine
-        if: ${{ matrix.container }}
-        run: |
-          docker run --rm --init -v "$PWD:/src" -w /src alpine:3.22 sh -c \
-            'apk add --no-cache -q bash curl python3 libstdc++ libgcc openssl && scripts/smoke-test.sh program'
-      - name: impact on a container
-        if: matrix.rid == 'linux-x64'
-        run: |
-          docker run -d --rm --name load alpine:3.22 sh -c 'i=0; while [ $i -lt 4 ]; do (while :; do :; done) & i=$((i+1)); done; wait'
-          MEMBENCH_ROUNDS=2 MEMBENCH_SETTLE=1 program/membench impact container:load
-          test "$(docker inspect -f '{{.State.Running}} {{.State.Paused}}' load)" = "true false"
-          grep -E '^\| CPU \(cores\) \| [2-4]\.' membench-results/*container_load/report.md
-          docker rm -f load
+    name: run ${{ matrix.rid }}
+    uses: ./.github/workflows/test.yml
+    with: { rid: "${{ matrix.rid }}", os: "${{ matrix.os }}", packages: packages-macos }
 
   docker:
     name: docker images
