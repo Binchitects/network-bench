@@ -70,7 +70,7 @@ internal sealed class Bench(BenchOptions o)
 
         // keep starting threads and taking samples while the workers fill every CPU (Windows and macOS; Linux ignores this)
         try { Thread.CurrentThread.Priority = ThreadPriority.AboveNormal; } catch (Exception e) when (e is PlatformNotSupportedException or ThreadStateException) { }
-        var gate = new StartGate(o.Connections);
+        var gate = new StartGate(o.Connections) { Memserve = _server != null };
         var threads = _st.Select(s =>
         {
             Worker w = o.Proto switch
@@ -93,7 +93,7 @@ internal sealed class Bench(BenchOptions o)
         if (idle > 0) _notes.Add($"{idle} of {o.Connections} connections had moved no data after 15s; the server is not serving them (overloaded or limited)");
         else Say($"  all {o.Connections} {(o.Proto == Proto.File ? "threads" : "connections")} moving data after {connectBy.Elapsed.TotalSeconds:0.00}s");
 
-        var link = Net.LinkOf(_st.FirstOrDefault(s => s.Sock != null)?.Sock);
+        var link = _st.Where(s => s.Sock != null && !s.Done).Select(s => Net.LinkOf(s.Sock)).FirstOrDefault(l => l != null);
         if (_st.FirstOrDefault(s => s.TlsInfo != null)?.TlsInfo is { } ti) Say($"  tls: {ti}");
         if (o.Proto != Proto.File)
             Say("  link: " + (link switch

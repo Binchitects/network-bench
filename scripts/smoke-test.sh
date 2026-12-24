@@ -14,7 +14,7 @@ py=$(command -v python3 || command -v python)
 case ${OS:-} in Windows_NT) py=$(command -v python); burn=$(cygpath -w "$here/burn-cpu.py") ;; *) burn=$here/burn-cpu.py ;; esac
 work=$(mktemp -d); cd "$work"
 pids=()
-cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; }
+cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill "$p" 2>/dev/null || true; done; }
 trap cleanup EXIT
 step() { echo; echo "=== $*"; }
 fail() { echo "FAILED: $*" >&2; exit 1; }

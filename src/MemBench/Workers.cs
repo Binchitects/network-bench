@@ -17,6 +17,8 @@ public sealed class StartGate(int workers)
 {
     private readonly ManualResetEventSlim _open = new(workers <= 0);
     private int _missing = workers;
+    /// <summary>The server is memserve, so a worker can ask it for a sign of life.</summary>
+    public bool Memserve { get; init; }
 
     public void Arrive() { if (Interlocked.Decrement(ref _missing) == 0) _open.Set(); }
     public void Wait(CancellationToken stop) { try { _open.Wait(8000, stop); } catch (OperationCanceledException) { } }
@@ -57,6 +59,7 @@ internal abstract class Worker(BenchOptions o, WorkerState st, Backing? backing,
         finally { St.Done = true; Arrive(); }
     }
 
+    protected bool Memserve => gate.Memserve;
     private void Arrive() { if (!_arrived) { _arrived = true; gate.Arrive(); } }
 
     /// <summary>Call when connected and before moving data; waits for the other workers the first time.</summary>
@@ -149,7 +152,7 @@ internal sealed class HttpWorker(BenchOptions o, WorkerState st, Backing? b, Sta
     {
         while (!Stop.IsCancellationRequested)
         {
-            using var s = Net.Connect(O.Host, O.Port, O.Bind);
+            using var s = Net.Connect(O.Host, O.Port, O.Bind, Memserve && !O.Tls ? Greet : null);   // TLS: the handshake does it
             St.Sock = s;
             using var tls = Tls = O.Tls ? StartTls(s, "http/1.1") : null;
             Connected();
@@ -168,6 +171,20 @@ internal sealed class HttpWorker(BenchOptions o, WorkerState st, Backing? b, Sta
                 Interlocked.Increment(ref St.Requests);
             }
         }
+    }
+
+    /// <summary>One tiny request, so that the server has accepted this connection before any of them moves data.</summary>
+    private void Greet(Socket s)
+    {
+        s.ReceiveTimeout = 10_000;
+        Net.SendAll(s, Encoding.ASCII.GetBytes($"GET /health HTTP/1.1\r\nHost: {O.Host}\r\n\r\n"));
+        for (int have = 0; !_head.AsSpan(0, have).EndsWith("\r\n\r\nok\n"u8);)
+        {
+            int n = s.Receive(_head, have, _head.Length - have, SocketFlags.None);
+            if (n <= 0) throw new IOException("the server closed the connection before any data");
+            have += n;
+        }
+        s.ReceiveTimeout = 0;
     }
 
     private bool ReadResponse(Socket s)

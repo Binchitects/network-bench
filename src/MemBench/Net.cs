@@ -20,8 +20,11 @@ internal static unsafe class Net
     private static readonly SemaphoreSlim s_connecting = new(64);
     private static volatile bool s_connected;
 
-    /// <summary>Connects. Once one connection has worked, a refusal means the server's queue is full: try again for up to 5 s.</summary>
-    public static Socket Connect(string host, int port, IPAddress? bind)
+    /// <summary>
+    /// Connects. Once one connection has worked, a refusal means the server's queue is full: try again for up to 5 s.
+    /// confirm runs before the next worker may connect: a system reports "connected" while the server has yet to accept.
+    /// </summary>
+    public static Socket Connect(string host, int port, IPAddress? bind, Action<Socket>? confirm = null)
     {
         for (int attempt = 0; ; attempt++)
         {
@@ -30,6 +33,7 @@ internal static unsafe class Net
             {
                 var s = ConnectOnce(host, port, bind);
                 s_connected = true;
+                try { confirm?.Invoke(s); } catch { s.Dispose(); throw; }
                 return s;
             }
             catch (SocketException e) when (e.SocketErrorCode == SocketError.ConnectionRefused && s_connected && attempt < 20) { }
@@ -207,7 +211,10 @@ internal static unsafe class Net
     /// <summary>Name and speed (bits/s, -1 unknown) of the local interface a connected socket uses.</summary>
     public static (string Name, long Bps, bool Loopback)? LinkOf(Socket? s)
     {
-        if (s?.LocalEndPoint is not IPEndPoint local || s.RemoteEndPoint is not IPEndPoint remote) return null;
+        IPEndPoint? local, remote;
+        try { local = s?.LocalEndPoint as IPEndPoint; remote = s?.RemoteEndPoint as IPEndPoint; }
+        catch (Exception e) when (e is ObjectDisposedException or SocketException) { return null; }   // its worker has just ended
+        if (local == null || remote == null) return null;
         var la = local.Address.IsIPv4MappedToIPv6 ? local.Address.MapToIPv4() : local.Address;
         var ra = remote.Address.IsIPv4MappedToIPv6 ? remote.Address.MapToIPv4() : remote.Address;
         if (IPAddress.IsLoopback(la) || la.Equals(ra)) return ("lo", -1, true); // same host: kernel loopback, no NIC involved
