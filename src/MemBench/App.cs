@@ -11,6 +11,7 @@ internal abstract class App : IDisposable
     public abstract string OffState { get; }
     public readonly List<string> Notes = [];
 
+    /// <summary>Switches the app on. Also called when it is on already: there must still be only one copy of it.</summary>
     public abstract void On();
     public abstract void Off();
     /// <summary>Throws when the app is no longer doing its work.</summary>
@@ -55,6 +56,8 @@ internal sealed class CommandApp : App
 
     public override void On()
     {
+        // rounds alternate (off-on, on-off), so "on" can follow "on": start afresh, never a second copy next to the first
+        Off();
         lock (_gate) { if (_disposed) return; _on = true; _failures = 0; _error = null; _job = WindowsJob.Create(); Start(); }
     }
 

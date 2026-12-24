@@ -44,7 +44,7 @@ membench measures the machine with the app **off and on in every round** (8 roun
 Things to know:
 
 - **The app must be doing its work.** An idle server costs almost nothing. Start its load in the same command line, or test the running app under real traffic.
-- **⚠ `pid:` and `container:` really pause the app**, 8 times for about 20 seconds. Clients see it hang, and watchdogs or health checks may restart it. Don't do this to something people depend on. membench always resumes the app when it ends, also after Ctrl+C. If membench itself is killed (`kill -9`), resume the app yourself with `kill -CONT <pid>` or `docker unpause <name>`.
+- **⚠ `pid:` and `container:` really pause the app**, several times for up to 45 seconds. Clients see it hang, and watchdogs or health checks may restart it. Don't do this to something people depend on. membench always resumes the app when it ends, also after Ctrl+C. If membench itself is killed (`kill -9`), resume the app yourself with `kill -CONT <pid>` or `docker unpause <name>`.
 - **A paused app keeps its memory**, so for `pid:` and `container:` the result covers what the app does, not the memory it holds.
 - **A command that ends early is started again**, to keep the load up. Its output goes to `app.log`.
 - Two versions of an app: run `impact` for each, then `membench compare` shows which one costs more.

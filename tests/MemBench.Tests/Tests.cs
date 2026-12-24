@@ -146,6 +146,40 @@ public class HelperTests
     [InlineData("2-01:00:00", 176400)]
     public void ReadsPsTimes(string text, double seconds) => Assert.Equal(seconds, Processes.PsTime(text), 6);
 
+    /// <summary>Rounds alternate, so "on" follows "on" and "off" follows "off". There must never be two copies, or one left over.</summary>
+    [Fact]
+    public void AppRunsOnceWhenOnAndNotAtAllWhenOff()
+    {
+        var dir = Directory.CreateTempSubdirectory("membench-test");
+        try
+        {
+            // the shell starts a child, which must end with it
+            string sleep = $"sleep 60.{Environment.ProcessId}{Random.Shared.Next(1000, 9999)}";   // tells it from other programs' sleeps
+            string command = OperatingSystem.IsWindows() ? "ping -n 60 127.0.0.1 & echo done" : $"{sleep}; echo done";
+            HashSet<int> Running() => OperatingSystem.IsWindows()
+                ? System.Diagnostics.Process.GetProcessesByName("PING").Select(p => { using (p) return p.Id; }).ToHashSet()
+                : Processes.Capture("pgrep", "-f", "^" + sleep).Out.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToHashSet();
+            static void Until(Func<bool> ok) { for (int i = 0; i < 100 && !ok(); i++) Thread.Sleep(50); Assert.True(ok()); }
+            var before = Running();
+            using var app = App.Create([command], dir.FullName);
+            app.Off();
+            for (int round = 0; round < 2; round++)
+            {
+                app.On();
+                Until(() => Running().Except(before).Count() == 1);
+                app.On();
+                Until(() => Running().Except(before).Count() == 1);
+                Thread.Sleep(300);
+                Assert.Single(Running().Except(before));
+                Assert.True(app.Measure()!.Value.Processes >= 1);
+                app.Off();
+                Until(() => !Running().Except(before).Any());
+                app.Off();
+            }
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
     [Fact]
     public void ProcessTreeContainsChildren()
     {
