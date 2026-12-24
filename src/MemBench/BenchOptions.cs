@@ -113,10 +113,14 @@ public sealed class BenchOptions
     public static void PrintHelp()
     {
         Console.WriteLine("""
-membench - maximum-throughput test client that also tells you who the bottleneck is
+membench - tests the network, the machine, and what an app costs it
 
-Usage: membench <server>             run every test against a memserve server and write a report
-       membench <target> [options]    run one test
+Usage: membench <server>             run every network test against a memserve server and write a report
+       membench system                how fast this machine is: CPU, memory, disk, responsiveness
+       membench impact <app>          what an app costs this machine; <app> is a command, pid:<id> or container:<name>
+                                      (a running process or container is paused again and again while testing)
+       membench compare <A> <B>       two saved runs (result folders); exit code 1 when B is slower by 5% or more
+       membench <target> [options]    run one network or file test
 
   <server>  host name, IP or host:port of memserve (finds its ports, TLS and the SMB share itself)
 

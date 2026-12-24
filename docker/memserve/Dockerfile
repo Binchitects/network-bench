@@ -2,7 +2,7 @@
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0-alpine AS build
 ARG TARGETARCH
 WORKDIR /src
-COPY src/MemServe/MemServe.csproj ./
+COPY src/Directory.Build.props src/MemServe/MemServe.csproj ./
 RUN RID=linux-musl-$([ "$TARGETARCH" = "arm64" ] && echo arm64 || echo x64) && \
     echo $RID > /rid && dotnet restore -r $RID
 COPY src/MemServe/ ./

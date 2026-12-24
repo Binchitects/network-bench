@@ -98,6 +98,33 @@ internal static class Stat
         return new Comparison(diff, diff - half, diff + half, TwoSidedP(t, df), df);
     }
 
+    /// <summary>
+    /// Paired t-test: the mean of the per-round differences, its 95% confidence interval and p-value. Anything that slows
+    /// both halves of a round alike (other load, heat) cancels out.
+    /// </summary>
+    public static Comparison? Paired(IReadOnlyList<double> diffs)
+    {
+        if (diffs.Count < 2) return null;
+        double m = Mean(diffs), se = Sd(diffs) / Math.Sqrt(diffs.Count), df = diffs.Count - 1;
+        if (se <= 1e-12 * Math.Max(1, Math.Abs(m))) return new Comparison(m, m, m, m == 0 ? 1 : 0, df);
+        double half = TCrit95(df) * se;
+        return new Comparison(m, m - half, m + half, TwoSidedP(m / se, df), df);
+    }
+
+    /// <summary>
+    /// Benjamini-Hochberg adjusted p-values. Testing 20 metrics at p &lt; 0.05 finds one "effect" by luck alone; keeping
+    /// the adjusted value below 0.05 limits the false ones to 5% of everything reported as real.
+    /// </summary>
+    public static double[] AdjustP(IReadOnlyList<double> p)
+    {
+        var q = new double[p.Count];
+        double min = 1;
+        int rank = p.Count;
+        foreach (int i in Enumerable.Range(0, p.Count).OrderByDescending(i => p[i]))
+            q[i] = min = Math.Min(min, p[i] * p.Count / rank--);
+        return q;
+    }
+
     /// <summary>P(|T| &gt; |t|) for Student's t with df degrees of freedom.</summary>
     public static double TwoSidedP(double t, double df) => IncompleteBeta(df / 2, 0.5, df / (df + t * t));
 

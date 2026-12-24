@@ -1,0 +1,10 @@
+<Project>
+  <!-- the one version number: both programs, the packages and the release tag (v<Version>) use it -->
+  <PropertyGroup>
+    <Version>1.1.0</Version>
+    <Company>Binchitects</Company>
+    <Product>netbench</Product>
+    <Copyright>AGPL-3.0</Copyright>
+    <IncludeSourceRevisionInInformationalVersion>true</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>

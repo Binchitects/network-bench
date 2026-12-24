@@ -3,6 +3,7 @@
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0-alpine AS build
 ARG TARGETARCH
 WORKDIR /src
+COPY src/Directory.Build.props ./
 COPY src/MemServe/ MemServe/
 COPY src/MemBench/ MemBench/
 RUN RID=linux-musl-$([ "$TARGETARCH" = "arm64" ] && echo arm64 || echo x64) && \

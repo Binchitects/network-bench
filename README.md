@@ -1,6 +1,79 @@
-# netbench – in-memory HTTP(S) / FTP(S) / SMB test servers and a zero-copy client
+# netbench – test the network, the machine, and what an app costs it
 
-Fast file servers for pushing high-bandwidth traffic at your network and services, plus a client that tells you **who is slow**: the client, the server, or the network. Everything is served from RAM and nothing touches disk.
+[![build](https://github.com/Binchitects/network-bench/actions/workflows/build.yml/badge.svg)](https://github.com/Binchitects/network-bench/actions/workflows/build.yml)
+
+One program, `membench`, answers four questions, each with repeated runs, confidence intervals and an HTML report:
+
+| Question | Command |
+|---|---|
+| What does this **app** cost the machine? | `membench impact <command>` |
+| How fast is this **machine**: CPU, memory, disk, responsiveness? | `membench system` |
+| How fast is the **network**, and who is slow: client, server or network? | `membench <server>` (needs `memserve` on the server) |
+| Did something get **slower** since the last run? | `membench compare <A> <B>` |
+
+## Download and run
+
+Get the package for your system from the [**releases page**](https://github.com/Binchitects/network-bench/releases/latest) and unpack it. There is nothing to install. Packages exist for Windows, Linux (glibc and Alpine/musl) and macOS, on x64 and ARM64. Each holds `membench`, `memserve` and this document.
+
+```bash
+tar xzf netbench-*-linux-x64.tar.gz && cd netbench-*/
+./membench system
+./membench impact "ffmpeg -i in.mp4 -f null -"
+```
+
+On macOS, first run `xattr -dr com.apple.quarantine netbench-*/`: the programs are not notarized. On Windows, SmartScreen may ask (*More info*, *Run anyway*). `SHA256SUMS` and the signed build provenance (`gh attestation verify <file> --repo Binchitects/network-bench`) let you check a download.
+
+## What an app costs the machine: `membench impact`
+
+```bash
+membench impact ffmpeg -i in.mp4 -f null -         # a command: started and ended by membench
+membench impact "./server & ./load-generator"      # a shell command line, in quotes
+membench impact pid:1234                           # a running process: paused for the "off" half
+membench impact container:postgres                 # a Docker or Podman container: also paused
+```
+
+membench measures the machine with the app **off and on in every round** (8 rounds, about 6 minutes), with the same tests in the same order, and compares the two halves of each round. Other load, heat and clock changes hit both halves, so they mostly cancel out. You get:
+
+- **How much slower the machine gets**, for each test: the change, its 95% confidence interval, and a result:
+  - *slower* (5% or more), *slightly slower* or *faster*: a real difference;
+  - *no effect*: any difference is within ±5%;
+  - *unclear*: these rounds can't tell. Use more rounds or a quieter machine.
+- **What the app itself uses:** CPU cores, memory, disk reads and writes, processes and threads, both by itself and while the tests compete with it. Child processes are included.
+- **What the whole machine does while only the app works:** CPU, memory, disk and network traffic, context switches, time spent waiting for CPU, memory and disk (Linux pressure), and CPU temperature.
+
+Things to know:
+
+- **The app must be doing its work.** An idle server costs almost nothing. Start its load in the same command line, or test the running app under real traffic.
+- **⚠ `pid:` and `container:` really pause the app**, 8 times for about 20 seconds. Clients see it hang, and watchdogs or health checks may restart it. Don't do this to something people depend on. membench always resumes the app when it ends, also after Ctrl+C. If membench itself is killed (`kill -9`), resume the app yourself with `kill -CONT <pid>` or `docker unpause <name>`.
+- **A paused app keeps its memory**, so for `pid:` and `container:` the result covers what the app does, not the memory it holds.
+- **A command that ends early is started again**, to keep the load up. Its output goes to `app.log`.
+- Two versions of an app: run `impact` for each, then `membench compare` shows which one costs more.
+
+## How fast the machine is: `membench system`
+
+16 tests in at least 5 rounds, about 2 to 3 minutes. The same tests are used by `impact`.
+
+| Area | Measured |
+|---|---|
+| CPU | maths on one thread and on all threads, AES-256-GCM, Deflate compression |
+| Memory | read bandwidth of one thread, copy bandwidth of all threads, latency |
+| Responsiveness | how late a thread wakes up (median and 99th percentile), handing work to another thread |
+| Network stack | loopback TCP throughput and round trip (median and 99th percentile) |
+| Disk | sequential write and read, random 4K reads with 16 threads, read latency (median and 99th percentile), commit (write + flush) |
+
+The disk tests use a 512 MB file **in the current folder**, bypass the file cache, and delete the file afterwards. Run membench from the disk you want to test. Each pass writes up to about 300 MB, so a full `impact` run writes about 5 GB.
+
+## Before and after: `membench compare`
+
+```bash
+membench compare membench-results/20261224-101500-system membench-results/20261225-093000-system
+```
+
+It compares two runs of the same kind (network, system or impact) and marks what really changed. It exits with code 1 when something got at least 5% slower, so it can guard a CI job. The two runs happened at different times, so the difference includes everything that changed in between. For one app's effect, `impact` is more reliable.
+
+`MEMBENCH_ROUNDS` (rounds) and `MEMBENCH_SECONDS` (seconds per test) make these commands more precise or quicker. `MEMBENCH_SETTLE` (default 3) is how many seconds an app gets to start before it is measured: raise it for databases and other slow starters.
+
+## The parts
 
 | Component | What | How data moves |
 |---|---|---|
@@ -10,7 +83,7 @@ Fast file servers for pushing high-bandwidth traffic at your network and service
 
 The servers use **host networking**, so Docker's NAT and userland proxy are not in the data path. A Docker bridge costs about 5× in CPU per byte on this host; membench detects that too.
 
-## Quick start
+## Test servers with Docker
 
 ```bash
 cp .env.example .env        # optional: ports, sizes, credentials
@@ -26,7 +99,7 @@ One command, no options. membench finds memserve on the server (its HTTP, HTTPS 
 
 ```bash
 scripts/bench.sh 10.0.0.5            # via the clients image, report in ./membench-results/
-dist/linux-x64/membench 10.0.0.5     # or the standalone binary (Windows: membench.exe 10.0.0.5)
+membench 10.0.0.5                    # or the program from the release package (Windows: membench.exe 10.0.0.5)
 ```
 
 The plan: **12 scenarios, 54 test cases**. Each run is its own membench process (1 s warmup, 3 s measured, throughput sampled every 100 ms). The 3 rounds take about 15 minutes; with the extra runs a full run usually takes 20–25 minutes on a busy host, and never more than 35.
@@ -96,11 +169,7 @@ docker build -t memserve-clients -f docker/clients/Dockerfile .        # membenc
 docker run --rm --network host memserve-clients membench http://SERVER/ -c 4
 ```
 
-Or as a standalone executable (no .NET or Docker needed on the client), for Windows and Linux:
-
-```bash
-scripts/publish-membench.sh          # -> dist/win-x64/membench.exe, dist/win-arm64/, dist/linux-x64/membench, dist/linux-arm64/
-```
+Or use the program from the [release package](https://github.com/Binchitects/network-bench/releases/latest); it needs neither .NET nor Docker:
 
 ```bat
 membench.exe http://SERVER/ -c 8
@@ -301,13 +370,29 @@ aria2c -x16 -s16 -d /dev -o null --allow-overwrite=true http://HOST/100G
 
 ## Running without Docker
 
+The release package has `memserve` for every platform:
+
 ```bash
-cd src/MemServe && dotnet publish -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true -o out
-./out/memserve --http-port 8080 --ftp-port 2121
-scripts/publish-membench.sh linux-x64 && dist/linux-x64/membench http://SERVER:8080/ -c 4
+./memserve --http-port 8080 --https-port 8443 --ftp-port 2121     # ports above 1024 need no root
+./membench SERVER:8080                                            # on the other machine
 ```
 
-memserve's zero-copy paths and kernel TLS are Linux-only; it has a plain-`send()` fallback elsewhere, but only Linux has been tested. membench runs on Linux and Windows (see above).
+The zero-copy paths and kernel TLS are Linux-only. On Windows and macOS both programs copy the data, so they reach lower speeds.
+
+## Building and releasing
+
+```bash
+dotnet test tests/MemBench.Tests      # unit tests (.NET 10 SDK)
+scripts/package.sh linux-x64          # artifacts/netbench-<version>-linux-x64.tar.gz; without arguments: every platform
+scripts/smoke-test.sh <folder>        # runs unpacked programs like a user would
+```
+
+GitHub Actions does this for every push, and runs each package on its own platform. To release:
+
+1. Set `<Version>` in `src/Directory.Build.props` and add a section to `CHANGELOG.md`.
+2. Push a tag: `git tag v1.2.0 && git push origin v1.2.0`.
+
+The release is published only when every platform passes and the tag, the version and the change log agree. The change log section becomes the release notes.
 
 ## Tuning for 25–400 Gb/s links
 
@@ -326,5 +411,6 @@ Run membench first: it tells you which of these matters.
 - memserve uses one flat directory. FTPS is explicit only (no implicit FTPS on port 990), and data connections don't require TLS session reuse.
 - SMB files are real tmpfs files, so their size is real RAM.
 - membench speaks HTTP/1.1 and HTTPS (Content-Length or read-until-close), FTP and explicit FTPS in passive mode, and files. It has no native SMB client: use a cifs mount on Linux or a mapped drive on Windows, plus file mode.
-- The Windows build of membench was cross-compiled and its portable code paths were tested on Linux (`MEMBENCH_PORTABLE=1`). It hasn't been run on a real Windows machine yet; the Windows-only calls (thread IDs, `SIO_TCP_INFO`, unbuffered files) are untested.
+- On Windows and macOS the packages are tested on GitHub's virtual machines, not on physical hardware.
+- `membench impact`: disk use of an app and the machine's disk, network and pressure numbers need Linux (Windows shows the app's disk use too). For containers, what the app itself uses is shown on Linux with cgroup v2.
 - When membench stops mid-download it aborts its connections, and memserve stops sending once it sees the client hang up. memserve treats a client that half-closes during a bulk kTLS download as gone.

@@ -32,6 +32,47 @@ internal static partial class Platform
         return 0;
     }
 
+    // fcntl is variadic: on Apple arm64 variadic arguments go on the stack, so six unused register arguments push the
+    // real one there. On x64 it is the third register argument.
+    [LibraryImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+    private static partial int FcntlArm64(int fd, int cmd, nint r2, nint r3, nint r4, nint r5, nint r6, nint r7, nint arg);
+    [LibraryImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+    private static partial int FcntlX64(int fd, int cmd, nint arg);
+
+    /// <summary>macOS F_NOCACHE: read and write this file without the page cache. Returns 0 on success.</summary>
+    public static int MacNoCache(int fd)
+    {
+        const int F_NOCACHE = 48;
+        return RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? FcntlArm64(fd, F_NOCACHE, 0, 0, 0, 0, 0, 0, 1) : FcntlX64(fd, F_NOCACHE, 1);
+    }
+
+    [LibraryImport("libc", EntryPoint = "kill", SetLastError = true)]
+    private static partial int KillNative(int pid, int sig);
+
+    [LibraryImport("ntdll.dll")]
+    private static partial int NtSuspendProcess(IntPtr process);
+    [LibraryImport("ntdll.dll")]
+    private static partial int NtResumeProcess(IntPtr process);
+
+    /// <summary>Freezes or continues one process. Returns false when that is not allowed or the process is gone.</summary>
+    public static bool Freeze(int pid, bool freeze)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            var (stop, cont) = OperatingSystem.IsMacOS() ? (17, 19) : (19, 18);   // SIGSTOP, SIGCONT
+            return KillNative(pid, freeze ? stop : cont) == 0;
+        }
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            return (freeze ? NtSuspendProcess(p.Handle) : NtResumeProcess(p.Handle)) >= 0;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or Win32Exception) { return false; }
+    }
+
+    /// <summary>Asks a process to end (SIGTERM). Windows has no equivalent for console programs.</summary>
+    public static void Terminate(int pid) { if (!OperatingSystem.IsWindows()) KillNative(pid, 15); }
+
     /// <summary>Bulk-data threads yield to the sampling thread when the client saturates the CPU.</summary>
     public static void LowerThreadPriority()
     {

@@ -262,7 +262,7 @@ internal sealed class Suite(string server)
         return fail > 0 ? 1 : 0;
     }
 
-    private static int EnvInt(string name, int def, int min, int max) =>
+    internal static int EnvInt(string name, int def, int min, int max) =>
         int.TryParse(Environment.GetEnvironmentVariable(name), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? Math.Clamp(v, min, max) : def;
 
     private static double Cost(CaseResult c) => c.Seconds + CaseWarmup + 1.3;   // + process start, connect and drain

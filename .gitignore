@@ -4,3 +4,4 @@ dist/
 membench-results/
 *.zip
 .env
+artifacts/
